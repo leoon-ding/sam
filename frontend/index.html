@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SAM3 Web UI</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .container { max-width: 1280px; }
+        .preview-card,
+        .preview-card .card-body,
+        .preview-card .card-body > .position-relative {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        .preview-card .card-body > .position-relative {
+            flex: 1;
+        }
+        .preview-card .row.g-3 {
+            flex: 1;
+            align-items: stretch;
+        }
+        .preview-card .row.g-3 .col-md-6 {
+            display: flex;
+            flex-direction: column;
+        }
+        .display-box {
+            border: 1px solid #dee2e6;
+            border-radius: .25rem;
+            /* padding: 0.75rem; */
+            background-color: #fff;
+            height: 560px;
+            min-height: 560px;
+            max-height: 560px;
+            flex: 0 0 560px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+        }
+        .display-box.has-media {
+            min-height: 0;
+        }
+        .display-box img,
+        .display-box video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+        .spinner-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1050;
+        }
+        .overlay-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mt-5">
+        <div class="text-center mb-4">
+            <h1 class="mb-2">Segment Anything Model</h1>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-lg-3">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="fileUpload" class="form-label">Choose Image</label>
+                            <input class="form-control" type="file" id="fileUpload" accept="image/*">
+                        </div>
+                        <div class="mb-3">
+                            <label for="modelSelect" class="form-label">选择模型</label>
+                            <select class="form-select" id="modelSelect">
+                                <option value="sam3" selected>SAM3</option>
+                                <option value="sam2">SAM2</option>
+                            </select>
+                        </div>
+                        <div class="mb-3 sam3-only">
+                            <label for="textPrompt" class="form-label">Text Prompt</label>
+                            <input class="form-control" type="text" id="textPrompt" placeholder="缺省'everything'">
+                        </div>
+                        <div class="row g-2 sam3-only">
+                            <div class="col-6">
+                                <label for="maskThreshold" class="form-label">Mask Threshold</label>
+                                <input class="form-control" type="number" id="maskThreshold" step="0.05" min="0.1" max="0.9" value="0.5">
+                            </div>
+                            <div class="col-6">
+                                <label for="maxMasks" class="form-label">Max Masks</label>
+                                <input class="form-control" type="number" id="maxMasks" min="1" max="80" value="40">
+                            </div>
+                        </div>
+                        <div class="mb-3 mt-3 sam3-only">
+                            <label class="form-label d-block">Box Prompts</label>
+                            <div class="btn-group w-100 mb-2" role="group">
+                                <input type="radio" class="btn-check" name="boxLabel" id="boxFG" value="1" checked>
+                                <label class="btn btn-outline-success" for="boxFG">Positive</label>
+                                <input type="radio" class="btn-check" name="boxLabel" id="boxBG" value="0">
+                                <label class="btn btn-outline-danger" for="boxBG">Negative</label>
+                            </div>
+                            <button id="clearBoxesBtn" class="btn btn-sm btn-secondary w-100">Clear Boxes</button>
+                            <div class="form-text">在原图上拖拽添加矩形视觉提示</div>
+                            <div class="mt-2">
+                                <span class="badge bg-secondary" id="boxCountBadge">0 boxes</span>
+                            </div>
+                        </div>
+                        <div class="mb-3 mt-3 sam2-only d-none">
+                            <label class="form-label d-block">Point Prompts</label>
+                            <div class="btn-group w-100 mb-2" role="group">
+                                <input type="radio" class="btn-check" name="pointLabel" id="pointFG" value="1" checked>
+                                <label class="btn btn-outline-success" for="pointFG">Positive</label>
+                                <input type="radio" class="btn-check" name="pointLabel" id="pointBG" value="0">
+                                <label class="btn btn-outline-danger" for="pointBG">Negative</label>
+                            </div>
+                            <button id="clearPointsBtn" class="btn btn-sm btn-secondary w-100">Clear Points</button>
+                            <div class="form-text">在原图上点击添加正/负提示点。</div>
+                            <div class="mt-2">
+                                <span class="badge bg-secondary" id="pointCountBadge">0 points</span>
+                            </div>
+                        </div>
+                        <div class="row g-2 mt-2 video-only sam3-only d-none">
+                            <div class="col-6">
+                                <label for="frameStride" class="form-label">Video Frame Stride</label>
+                                <input class="form-control" type="number" id="frameStride" min="1" max="10" value="1">
+                            </div>
+                            <div class="col-6">
+                                <label for="maxFrames" class="form-label">Max Frames</label>
+                                <input class="form-control" type="number" id="maxFrames" min="1" max="300" value="120">
+                            </div>
+                        </div>
+                        <button id="segmentBtn" class="btn btn-primary w-100 mt-3" disabled>Run Segmentation</button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-9">
+                <div class="card shadow-sm h-100 preview-card">
+                    <div class="card-body">
+                        <div class="position-relative">
+                            <div class="spinner-container d-none" id="progressSpinner">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <h5 class="text-center mb-2">Original</h5>
+                                    <div class="display-box" id="originalImageContainer">
+                                        <span class="text-muted">Your image/video will appear here</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <h5 class="text-center mb-2">Segmented Result</h5>
+                                    <div class="display-box" id="segmentedImageContainer">
+                                        <span class="text-muted">Result will appear here</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const modelSelect = document.getElementById('modelSelect');
+        const fileUpload = document.getElementById('fileUpload');
+        const textPrompt = document.getElementById('textPrompt');
+        const segmentBtn = document.getElementById('segmentBtn');
+        const originalImageContainer = document.getElementById('originalImageContainer');
+        const segmentedImageContainer = document.getElementById('segmentedImageContainer');
+        const spinner = document.getElementById('progressSpinner');
+        const maskThreshold = document.getElementById('maskThreshold');
+        const maxMasks = document.getElementById('maxMasks');
+        const frameStride = document.getElementById('frameStride');
+        const maxFrames = document.getElementById('maxFrames');
+        const videoOnlyBlocks = document.querySelectorAll('.video-only');
+        const sam3OnlyBlocks = document.querySelectorAll('.sam3-only');
+        const sam2OnlyBlocks = document.querySelectorAll('.sam2-only');
+        const clearBoxesBtn = document.getElementById('clearBoxesBtn');
+        const boxCountBadge = document.getElementById('boxCountBadge');
+        const boxLabelRadios = document.querySelectorAll('input[name="boxLabel"]');
+        const clearPointsBtn = document.getElementById('clearPointsBtn');
+        const pointCountBadge = document.getElementById('pointCountBadge');
+        const pointLabelRadios = document.querySelectorAll('input[name="pointLabel"]');
+
+        let uploadedFile = null;
+        let previewUrl = null;
+        let boxes = [];
+        let points = [];
+        let drawing = false;
+        let startPt = null;
+        let naturalSize = { width: 0, height: 0 };
+        let overlayCanvas = null;
+        let overlayCtx = null;
+
+        function getSelectedModel() {
+            return modelSelect.value;
+        }
+
+        function applyDisplayAspectRatio() {
+            [originalImageContainer, segmentedImageContainer].forEach(container => {
+                container.classList.add('has-media');
+            });
+        }
+
+        function resetDisplayAspectRatio() {
+            [originalImageContainer, segmentedImageContainer].forEach(container => {
+                container.classList.remove('has-media');
+            });
+        }
+
+        function getCurrentBoxLabel() {
+            return parseInt(document.querySelector('input[name="boxLabel"]:checked').value, 10);
+        }
+
+        function getCurrentPointLabel() {
+            return parseInt(document.querySelector('input[name="pointLabel"]:checked').value, 10);
+        }
+
+        function resetBoxes() {
+            boxes = [];
+            boxCountBadge.textContent = '0 boxes';
+        }
+
+        function resetPoints() {
+            points = [];
+            pointCountBadge.textContent = '0 points';
+        }
+
+        function resetPrompts() {
+            resetBoxes();
+            resetPoints();
+            renderAnnotations();
+        }
+
+        function setSegmentButtonState() {
+            const hasFile = !!uploadedFile;
+            const isVideo = hasFile && uploadedFile.type.startsWith('video/');
+            const blocked = isVideo && getSelectedModel() === 'sam2';
+            segmentBtn.disabled = !hasFile || blocked;
+            return !blocked;
+        }
+
+        function updateModelUi() {
+            const mode = getSelectedModel();
+            sam3OnlyBlocks.forEach(el => el.classList.toggle('d-none', mode !== 'sam3'));
+            sam2OnlyBlocks.forEach(el => el.classList.toggle('d-none', mode !== 'sam2'));
+            const isVideo = uploadedFile && uploadedFile.type && uploadedFile.type.startsWith('video/');
+            videoOnlyBlocks.forEach(el => el.classList.toggle('d-none', !isVideo || mode !== 'sam3'));
+            setSegmentButtonState();
+            renderAnnotations();
+        }
+
+        fileUpload.addEventListener('change', (event) => {
+            uploadedFile = event.target.files[0];
+            resetDisplayAspectRatio();
+            resetPrompts();
+            teardownOverlay();
+            if (uploadedFile) {
+                if (previewUrl) {
+                    URL.revokeObjectURL(previewUrl);
+                }
+                const isVideo = uploadedFile.type.startsWith('video/');
+                if (!isVideo) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const wrapper = document.createElement('div');
+                        wrapper.style.position = 'relative';
+                        wrapper.style.display = 'block';
+                        wrapper.style.width = '100%';
+                        wrapper.style.height = '100%';
+                        const img = new Image();
+                        img.id = 'originalPreview';
+                        img.alt = 'Original';
+                        img.onload = () => {
+                            naturalSize = { width: img.naturalWidth, height: img.naturalHeight };
+                            applyDisplayAspectRatio();
+                            setupOverlay(wrapper, img);
+                        };
+                        img.src = e.target.result;
+                        wrapper.appendChild(img);
+                        originalImageContainer.innerHTML = '';
+                        originalImageContainer.appendChild(wrapper);
+                    };
+                    reader.readAsDataURL(uploadedFile);
+                } else {
+                    previewUrl = URL.createObjectURL(uploadedFile);
+                    const videoEl = document.createElement('video');
+                    videoEl.controls = true;
+                    videoEl.src = previewUrl;
+                    videoEl.addEventListener('loadedmetadata', () => applyDisplayAspectRatio());
+                    originalImageContainer.innerHTML = '';
+                    originalImageContainer.appendChild(videoEl);
+                }
+                segmentedImageContainer.innerHTML = '<span class="text-muted">Result will appear here</span>';
+            } else {
+                if (previewUrl) {
+                    URL.revokeObjectURL(previewUrl);
+                    previewUrl = null;
+                }
+                originalImageContainer.innerHTML = '<span class="text-muted">Your image/video will appear here</span>';
+                segmentedImageContainer.innerHTML = '<span class="text-muted">Result will appear here</span>';
+                resetDisplayAspectRatio();
+            }
+            updateModelUi();
+        });
+
+        segmentBtn.addEventListener('click', async () => {
+            if (!uploadedFile) {
+                alert('Please upload an image or video first.');
+                return;
+            }
+            if (!setSegmentButtonState()) {
+                alert('SAM2 仅支持图片，请切换为 SAM3 或上传图片。');
+                return;
+            }
+            const isImage = uploadedFile.type.startsWith('image/');
+            if (getSelectedModel() === 'sam2' && isImage && points.length === 0) {
+                alert('请在原图上添加至少一个提示点。');
+                return;
+            }
+
+            spinner.classList.remove('d-none');
+            segmentBtn.disabled = true;
+
+            const formData = new FormData();
+            formData.append('file', uploadedFile);
+            formData.append('model_kind', getSelectedModel());
+            formData.append('text_prompt', textPrompt.value || 'everything');
+            formData.append('media_kind', isImage ? 'image' : 'video');
+            formData.append('mask_thr', maskThreshold.value);
+            formData.append('max_masks', maxMasks.value);
+            formData.append('frame_stride', frameStride.value);
+            formData.append('max_frames', maxFrames.value);
+            if (getSelectedModel() === 'sam3' && boxes.length > 0 && isImage) {
+                formData.append('boxes_json', JSON.stringify({
+                    boxes,
+                    orig_w: naturalSize.width,
+                    orig_h: naturalSize.height,
+                }));
+            }
+            if (getSelectedModel() === 'sam2' && isImage) {
+                formData.append('points_json', JSON.stringify({
+                    points,
+                    orig_w: naturalSize.width,
+                    orig_h: naturalSize.height,
+                }));
+            }
+
+            try {
+                const response = await fetch('/api/segment', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (response.ok) {
+                    const resultBlob = await response.blob();
+                    const resultUrl = URL.createObjectURL(resultBlob);
+                    if (resultBlob.type.startsWith('video/')) {
+                        segmentedImageContainer.innerHTML = `<video controls style="max-width:100%;"><source src="${resultUrl}" type="${resultBlob.type}"></video>`;
+                    } else {
+                        segmentedImageContainer.innerHTML = `<img src="${resultUrl}" alt="Segmented">`;
+                    }
+                } else {
+                    const error = await response.text();
+                    segmentedImageContainer.innerHTML = `<span class="text-danger">Error: ${error}</span>`;
+                }
+            } catch (error) {
+                segmentedImageContainer.innerHTML = `<span class="text-danger">An error occurred: ${error.message}</span>`;
+            } finally {
+                spinner.classList.add('d-none');
+                segmentBtn.disabled = false;
+            }
+        });
+
+        function setupOverlay(wrapper, img) {
+            teardownOverlay();
+            overlayCanvas = document.createElement('canvas');
+            overlayCanvas.className = 'overlay-canvas';
+            wrapper.appendChild(overlayCanvas);
+            overlayCtx = overlayCanvas.getContext('2d');
+            resizeOverlayToImage(img);
+            wirePromptDrawing(img);
+        }
+
+        function resizeOverlayToImage(img) {
+            if (!overlayCanvas) return;
+            overlayCanvas.width = img.clientWidth || img.naturalWidth;
+            overlayCanvas.height = img.clientHeight || img.naturalHeight;
+            overlayCanvas.style.width = `${overlayCanvas.width}px`;
+            overlayCanvas.style.height = `${overlayCanvas.height}px`;
+            overlayCanvas.style.top = '0';
+            overlayCanvas.style.left = '0';
+            renderAnnotations();
+        }
+
+        function teardownOverlay() {
+            if (overlayCanvas && overlayCanvas.parentElement) {
+                overlayCanvas.parentElement.removeChild(overlayCanvas);
+            }
+            overlayCanvas = null;
+            overlayCtx = null;
+        }
+
+        function renderAnnotations(liveRect = null) {
+            if (!overlayCtx || !overlayCanvas) return;
+            overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+            overlayCtx.lineWidth = 2;
+            const w = overlayCanvas.width;
+            const h = overlayCanvas.height;
+            if (getSelectedModel() === 'sam3') {
+                boxes.forEach(b => {
+                    overlayCtx.setLineDash([]);
+                    overlayCtx.strokeStyle = b.label === 1 ? '#198754' : '#dc3545';
+                    const x0 = (b.x0 / naturalSize.width) * w;
+                    const y0 = (b.y0 / naturalSize.height) * h;
+                    const x1 = (b.x1 / naturalSize.width) * w;
+                    const y1 = (b.y1 / naturalSize.height) * h;
+                    overlayCtx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+                });
+                if (liveRect) {
+                    overlayCtx.setLineDash([6, 4]);
+                    overlayCtx.strokeStyle = '#ffc107';
+                    overlayCtx.strokeRect(
+                        Math.min(liveRect.x0, liveRect.x1),
+                        Math.min(liveRect.y0, liveRect.y1),
+                        Math.abs(liveRect.x1 - liveRect.x0),
+                        Math.abs(liveRect.y1 - liveRect.y0)
+                    );
+                }
+            } else {
+                points.forEach(p => {
+                    const x = (p.x / naturalSize.width) * w;
+                    const y = (p.y / naturalSize.height) * h;
+                    overlayCtx.beginPath();
+                    overlayCtx.arc(x, y, 6, 0, Math.PI * 2);
+                    overlayCtx.fillStyle = p.label === 1 ? '#198754' : '#dc3545';
+                    overlayCtx.fill();
+                    overlayCtx.lineWidth = 2;
+                    overlayCtx.strokeStyle = '#ffffff';
+                    overlayCtx.stroke();
+                });
+            }
+        }
+
+        function wirePromptDrawing(img) {
+            img.addEventListener('mousedown', (e) => {
+                if (getSelectedModel() !== 'sam3') return;
+                if (uploadedFile && uploadedFile.type.startsWith('video/')) return;
+                e.preventDefault();
+                const rect = img.getBoundingClientRect();
+                startPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                drawing = true;
+            });
+
+            img.addEventListener('mousemove', (e) => {
+                if (!drawing || getSelectedModel() !== 'sam3') return;
+                e.preventDefault();
+                const rect = img.getBoundingClientRect();
+                const current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                renderAnnotations({ x0: startPt.x, y0: startPt.y, x1: current.x, y1: current.y });
+            });
+
+            img.addEventListener('mouseup', (e) => {
+                if (!drawing || getSelectedModel() !== 'sam3') return;
+                e.preventDefault();
+                const rect = img.getBoundingClientRect();
+                const endPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                drawing = false;
+                if (Math.abs(endPt.x - startPt.x) < 2 || Math.abs(endPt.y - startPt.y) < 2) {
+                    renderAnnotations();
+                    return;
+                }
+                const scaleX = naturalSize.width / (img.clientWidth || img.naturalWidth);
+                const scaleY = naturalSize.height / (img.clientHeight || img.naturalHeight);
+                boxes.push({
+                    x0: startPt.x * scaleX,
+                    y0: startPt.y * scaleY,
+                    x1: endPt.x * scaleX,
+                    y1: endPt.y * scaleY,
+                    label: getCurrentBoxLabel(),
+                });
+                boxCountBadge.textContent = `${boxes.length} boxes`;
+                renderAnnotations();
+            });
+
+            img.addEventListener('mouseleave', () => {
+                drawing = false;
+                renderAnnotations();
+            });
+
+            img.addEventListener('click', (e) => {
+                if (getSelectedModel() !== 'sam2') return;
+                if (uploadedFile && uploadedFile.type.startsWith('video/')) return;
+                const rect = img.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const scaleX = naturalSize.width / (img.clientWidth || img.naturalWidth);
+                const scaleY = naturalSize.height / (img.clientHeight || img.naturalHeight);
+                points.push({
+                    x: x * scaleX,
+                    y: y * scaleY,
+                    label: getCurrentPointLabel(),
+                });
+                pointCountBadge.textContent = `${points.length} points`;
+                renderAnnotations();
+            });
+
+            window.addEventListener('resize', () => resizeOverlayToImage(img));
+        }
+
+        clearBoxesBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            resetBoxes();
+            renderAnnotations();
+        });
+
+        clearPointsBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            resetPoints();
+            renderAnnotations();
+        });
+
+        modelSelect.addEventListener('change', () => {
+            updateModelUi();
+        });
+
+        // Initialize UI state on load
+        updateModelUi();
+    </script>
+</body>
+</html>

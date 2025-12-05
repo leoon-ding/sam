@@ -1,0 +1,30 @@
+[project]
+name = "sam-web-ui"
+version = "0.1.0"
+description = ""
+authors = [
+    {name = "leoon-ding",email = "77110310@qq.com"}
+]
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi (>=0.122.0,<0.123.0)",
+    "uvicorn[standard] (>=0.38.0,<0.39.0)",
+    "python-multipart (>=0.0.20,<0.0.21)",
+    "torch (>=2.3.0,<2.4.0)",
+    "torchvision (>=0.18.0,<0.19.0)",
+    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "pillow (>=12.0.0,<13.0.0)",
+    "scipy (>=1.16.3,<2.0.0)",
+    "matplotlib (>=3.10.7,<4.0.0)",
+    "opencv-python-headless (>=4.10.0,<4.11.0)",
+    "opencv-python (>=4.12.0.88,<5.0.0.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+package-mode = false
